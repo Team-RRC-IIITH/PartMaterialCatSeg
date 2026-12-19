@@ -17,8 +17,9 @@
 <div align="center">
     <img src="assets/partmaterialcatseg_architecture.png" alt="PartMaterialCATSeg architecture" width="100%"/>
     <br/>
-    <sub>PartMaterialCATSeg: PartCATSeg's part + object (①) and object-specific part (②) pathways, plus the
-    added material pathway (③). Aggregation and upsampling layers in detail:
+    <sub>PartMaterialCATSeg with C-RADIOv4 guidance (our best model; DINOv2 ViT-S/14 in the original): PartCATSeg's
+    part + object (①) and object-specific part (②) pathways, plus the added material pathway (③).
+    Aggregation and upsampling layers in detail:
     <a href="assets/partmaterialcatseg_architecture_detailed.png">full figure</a>.
     Upstream PartCATSeg diagram: <a href="assets/part_catseg_overall_architecture.png">here</a>.</sub>
 </div>
