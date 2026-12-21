@@ -175,6 +175,10 @@ def add_our_config(cfg):
     cfg.MODEL.RADIO = CN()
     cfg.MODEL.RADIO.VERSION = "c-radio_v4-h"
     cfg.MODEL.RADIO.RESOLUTION = 512   # input side; 512 / 16 = 32x32 tokens, DINOv2's grid
+    # second object-specific-part cost volume from RADIO's SigLIP2-g CLS adaptor on every patch token
+    # (radio_backbone.py, part_cat_seg_predictor.py); TEXT_CACHE from export_radio_text_cache.py
+    cfg.MODEL.RADIO.TEXT_COST = False
+    cfg.MODEL.RADIO.TEXT_CACHE = ".cache/radio_text/siglip2-g_c-radio_v4-h.pt"
 
 
 def add_mask_former_config(cfg):
