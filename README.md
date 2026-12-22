@@ -55,7 +55,7 @@ unchanged.
 | **Parts + materials** | `PartMaterialCATSeg`: a fourth cost-aggregation pathway for open-vocabulary **materials**, trained jointly on PACO (parts) and DMS (52 materials). +2.2 M parameters (1.2 %); `partcatseg.py` is untouched | `baselines/partmaterialcatseg.py`, [docs/part_material.md](docs/part_material.md) |
 | **Per-object inference** | One forward pass per object mask (GT or SAM 3), conditioned on a given or predicted object class. This fixes whole-image mode, where background gets part labels | `infer_image.py`, `infer_part_material.py`, [docs/gc6d_part_segmentation.md](docs/gc6d_part_segmentation.md) |
 | **HOPS port** | HOPS (CVPR 2026, a PartCATSeg fork) as meta-architecture `Hops`, plus `PartMaterialHops` with the material branch | `baselines/hops.py`, `baselines/partmaterialhops.py`, [docs/hops.md](docs/hops.md) |
-| **C-RADIOv4** | Frozen RADIO probes for object class, material and parts, and `RADIOBackbone` as a drop-in for DINOv2 guidance | `baselines/modeling/backbone/radio_backbone.py`, [docs/radio.md](docs/radio.md) |
+| **C-RADIOv4** | Frozen RADIO probes for object class, material and parts; `RADIOBackbone` as a drop-in for DINOv2 guidance; a second (dual) cost volume from RADIO's SigLIP2-g adaptor | `baselines/modeling/backbone/radio_backbone.py`, `export_radio_text_cache.py`, [docs/radio.md](docs/radio.md) |
 | **Real scenes** | GraspClutter6D (GT and SAM 3 masks) and the Samsung captures (75 frames, SAM 3 table/item/tray ROI), with figure and HTML-viewer scripts | `run_part_seg.sh`, `run_samsung_part_material.sh`, `samsung_*.py` |
 | **Engineering** | pixi env (torch 2.2.2 + cu121, detectron2 built against it), gradient accumulation for one 24 GB GPU (`SOLVER.ACCUM_STEPS`), progress bar, held-out loss tracking (`ValLossHook`), `plot_training.py` | `pixi.toml`, `train_net.py` |
 
@@ -103,23 +103,36 @@ track (`summarize_benchmarks.py`).
 | **PartMaterialCATSeg** | `partmaterialcatseg_paco_dms.yaml` | 28.3 | 43.4 / 51.8 / 79.9 |
 | HOPS | `hops_paco_tabletop.yaml` | 10.5 | — |
 | PartMaterialHops | `partmaterialhops_paco_dms.yaml` | 8.8 | 44.9 / 53.5 / 81.2 |
-| PartMaterialCATSeg, RADIO guidance | `partmaterialcatseg_radio_paco_dms.yaml` | **28.8** | **47.2 / 55.6 / 82.7** |
+| PartMaterialCATSeg, RADIO guidance | `partmaterialcatseg_radio_paco_dms.yaml` | 28.8 | 47.2 / 55.6 / 82.7 |
+| PartMaterialCATSeg, RADIO guidance + dual cost volume | `partmaterialcatseg_radio_dualcost_paco_dms.yaml` | **30.6** | **47.5 / 56.1 / 82.8** |
 
 PACO val `mIoU-base` peaks at 44.95 (PartCATSeg, step 17k) and 44.65 (PartMaterialCATSeg, step 15k);
 test (PACO's `test` split, the original LVIS val) is scored once at the end. HOPS's released code has several
 deviations from its paper, reproduced on purpose; see [docs/hops.md](docs/hops.md).
 
 **RADIO guidance** (C-RADIOv4-H instead of DINOv2, everything else the same) helps materials clearly and
-parts only a little:
+parts only a little. The **dual cost volume** on top of it then helps parts:
 
-| test set | DINOv2 | RADIO | Δ |
-|---|---|---|---|
-| PACO parts mIoU, GT object class (`oracle_obj`) | 28.3 | 28.8 | +0.5 |
-| PACO parts mIoU, no GT object (`pred_all`) | 16.6 | 18.6 | +2.0 |
-| DMS materials mIoU | 43.4 | 47.2 | **+3.9** |
+| test set | DINOv2 | RADIO | RADIO + dual cost | Δ RADIO vs DINOv2 | Δ dual cost vs RADIO |
+|---|---|---|---|---|---|
+| PACO parts mIoU, GT object class (`oracle_obj`) | 28.3 | 28.8 | **30.6** | +0.5 | **+1.8** |
+| PACO parts mIoU, no GT object (`pred_all`) | 16.6 | 18.6 | **20.3** | +2.0 | **+1.7** |
+| DMS materials mIoU | 43.4 | 47.2 | **47.5** | **+3.9** | +0.3 |
 
 On PACO val, RADIO's parts `mIoU-base` ends at 48.2 vs DINOv2's 43.7 (peak 44.65). On test that gain shrinks
-to 40.0 vs 39.4. Training took 16.5 GB at 0.74 s/step, the same cost as DINOv2. See [docs/radio.md](docs/radio.md).
+to 40.0 vs 39.4. Training took 16.5 GB at 0.74 s/step, the same cost as DINOv2.
+
+The dual cost volume is the teal band in the figure.
+- RADIO's patch tokens go through RADIO's own SigLIP2-g summary (CLS) adaptor and are scored against SigLIP2
+  text of the part names. The resulting cost is added to the object-specific part pathway (②), scaled by a
+  per-channel gain that starts at zero.
+- Zero-shot, that raw cost is better aligned with the text than CLIP's: 17.7 vs 11.7 PACO val mIoU.
+- It was trained from the same start checkpoint, on the same data and schedule as the RADIO run.
+- The part gain shows at every val checkpoint (10k / 15k / 20k), but it is one run per config. It is also
+  uneven: of 193 classes, 67 got better and 40 got worse.
+- Only ② sees the new cost, so materials are unchanged. Training cost is the same: 16.4 GB, 0.74 s/step.
+
+See [docs/radio.md](docs/radio.md).
 
 ### 3. What limits it on real scenes
 
@@ -134,8 +147,9 @@ to 40.0 vs 39.4. Training took 16.5 GB at 0.74 s/step, the same cost as DINOv2. 
 
   This motivated the RADIO-guidance run (section 2). Swapping RADIO into our architecture recovers little
   of the parts gap (28.3 → 28.8, vs 53.6 for the probe), so for parts the limit seems to be the CLIP
-  cost volume and aggregation, not the guidance features. The probe's "ours" (32.3) comes from the
-  probe's own scoring script, so compare it only with 53.6, not with the table above.
+  cost volume and aggregation, not the guidance features. Adding a second cost volume, built from RADIO
+  and SigLIP2 text, does help: 30.6 (section 2). The probe's "ours" (32.3) comes from the probe's own
+  scoring script, so compare it only with 53.6, not with the table above.
 - Our material head beats zero-shot RADIO (61.5 vs 25.9 per-object accuracy), so materials still come
   from our model in the RADIO-class pipeline.
 
@@ -230,6 +244,7 @@ LR schedule.
 | **PartMaterialCATSeg**, PACO + DMS | `bash train_partmaterial.sh` | `output/partmaterialcatseg_paco_dms` | 16 GB, ~6.5 h incl. evals and test |
 | + material prompt templates | `CFG=configs/zero_shot/partmaterialcatseg_paco_dms_mattmpl.yaml bash train_partmaterial.sh` | `output/partmaterialcatseg_paco_dms_mattmpl` | same |
 | + RADIO guidance | `CFG=configs/zero_shot/partmaterialcatseg_radio_paco_dms.yaml bash train_partmaterial.sh` | `output/partmaterialcatseg_radio_paco_dms` | 16.5 GB, 0.74 s/step |
+| + dual cost volume | `CFG=configs/zero_shot/partmaterialcatseg_radio_dualcost_paco_dms.yaml bash train_partmaterial.sh`, after `export_radio_text_cache.py` ([docs/radio.md](docs/radio.md)) | `output/partmaterialcatseg_radio_dualcost_paco_dms` | 16.4 GB, 0.74 s/step |
 | PartMaterialCATSeg, zero-shot rows | `configs/zero_shot/partmaterialcatseg_{voc,ade,partimagenet}_dms.yaml` | `output/benchmarks/partmaterialcatseg_dms/<b>` | 40k steps each |
 | HOPS / PartMaterialHops | `CFG=configs/zero_shot/hops_voc.yaml bash train_hops.sh` | `output/hops_voc` | ~2 h (VOC) |
 
@@ -340,7 +355,7 @@ docs/                             detailed docs and meeting slides
 | [docs/part_material.md](docs/part_material.md) | PartMaterialCATSeg training, loss curves, prompt-template ablation, inference outputs, meeting figure |
 | [docs/gc6d_part_segmentation.md](docs/gc6d_part_segmentation.md) | per-object inference on GraspClutter6D, SAM 3 masks, object classes |
 | [docs/hops.md](docs/hops.md) | HOPS port, its released-code oddities, runs and GC6D findings |
-| [docs/radio.md](docs/radio.md) | C-RADIOv4 probes and the RADIO-guidance model |
+| [docs/radio.md](docs/radio.md) | C-RADIOv4 probes, the RADIO-guidance model and the dual cost volume |
 | [CLAUDE.md](CLAUDE.md) | full engineering log: environment traps, measurements, decisions |
 
 ## Acknowledgement
