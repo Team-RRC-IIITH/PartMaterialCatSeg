@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GraspClutter6D: fixed part + material annotations</title>
+<!-- Template for viz_gc6d_annotations.py, which copies it to <out>/index.html next to data/, img/, lbl/, thumb/. -->
+<style>
+  :root { --ink:#1f1f1f; --ink2:#6b6b6b; --line:#dcdcdc; --bg:#f6f6f4; --card:#fff; --accent:#257de0; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line);
+           padding:8px 16px; display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; }
+  h1 { font-size:15px; margin:0 8px 0 0; font-weight:650; }
+  button, select, input[type=search] { font:inherit; font-size:13px; padding:4px 10px; border:1px solid var(--line);
+           border-radius:6px; background:var(--card); color:inherit; }
+  button { cursor:pointer; } button:hover { border-color:var(--accent); }
+  button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .seg { display:inline-flex; } .seg button { border-radius:0; margin-left:-1px; }
+  .seg button:first-child { border-radius:6px 0 0 6px; margin-left:0; } .seg button:last-child { border-radius:0 6px 6px 0; }
+  label { color:var(--ink2); font-size:13px; user-select:none; cursor:pointer; white-space:nowrap; }
+  .meta { color:var(--ink2); font-size:12.5px; }
+  .grow { flex:1; }
+  .badge { display:inline-block; padding:0 7px; border-radius:9px; font-size:11.5px; font-weight:600; line-height:18px; white-space:nowrap; }
+  .badge.reviewed { background:#e3f4e6; color:#1d6b2f; } .badge.unreviewed { background:#efefef; color:#6b6b6b; }
+  .chip { display:inline-block; width:11px; height:11px; border-radius:3px; vertical-align:-1px; margin-right:4px;
+          border:1px solid rgba(0,0,0,.18); flex:none; }
+  kbd { font:11px ui-monospace, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 4px; background:#fff; }
+
+  /* grid page */
+  #gridview main { padding:14px 16px 40px; }
+  #summary { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; margin:0 0 12px; }
+  #matlegend { display:flex; flex-wrap:wrap; gap:2px 12px; font-size:12.5px; }
+  #matlegend span { white-space:nowrap; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; text-decoration:none; color:inherit; display:block; }
+  .card:hover { border-color:var(--accent); box-shadow:0 1px 6px rgba(0,0,0,.08); }
+  .card img { width:100%; aspect-ratio:16/9; display:block; background:#ddd; object-fit:cover; }
+  .card .cap { padding:6px 9px 8px; }
+  .card .row { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+  .card .id { font-weight:650; font-variant-numeric:tabular-nums; }
+  .card .names { color:var(--ink2); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+  .bar { display:flex; height:5px; border-radius:3px; overflow:hidden; margin-top:5px; background:#eee; }
+  .empty { padding:40px; text-align:center; color:var(--ink2); }
+
+  /* scene page */
+  #sceneview { display:none; height:100vh; flex-direction:column; }
+  #sceneview .body { flex:1; display:flex; min-height:0; }
+  #stage { flex:1; position:relative; background:#151515; overflow:hidden; cursor:crosshair; touch-action:none; }
+  #stage.drag { cursor:grabbing; }
+  #view { position:absolute; left:0; top:0; width:100%; height:100%; }
+  #loading { position:absolute; left:12px; top:10px; color:#ccc; font-size:12.5px; }
+  #help { position:absolute; left:10px; bottom:8px; color:#bbb; font-size:11.5px; background:rgba(0,0,0,.45); padding:3px 8px; border-radius:5px; }
+  #help kbd { background:#333; color:#ddd; border-color:#555; }
+  #side { width:370px; flex:none; border-left:1px solid var(--line); background:var(--card); overflow:auto; padding:10px 12px 30px; }
+  #side h2 { margin:0; font-size:18px; font-variant-numeric:tabular-nums; }
+  #side h3 { margin:14px 0 4px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink2); }
+  #side a { color:var(--accent); }
+  #tip { position:fixed; pointer-events:none; z-index:10; background:rgba(18,18,18,.93); color:#fff; padding:6px 9px;
+         border-radius:6px; font-size:12.5px; line-height:1.45; display:none; max-width:360px; }
+  #tip .t { color:#aaa; }
+  .legend .it { display:flex; align-items:center; gap:2px; font-size:12.5px; padding:1px 4px; border-radius:4px; cursor:default; }
+  .legend .it:hover { background:#f0f4fa; }
+  .legend .it .n { margin-left:auto; color:var(--ink2); font-variant-numeric:tabular-nums; }
+  .obj { border:1px solid var(--line); border-radius:7px; margin:5px 0; padding:4px 8px 5px; }
+  .obj.hot { background:#f3f7fd; }
+  .obj.sel { border-color:var(--accent); box-shadow:0 0 0 2px rgba(37,125,224,.18); }
+  .obj .hd { display:flex; gap:6px; align-items:center; cursor:pointer; }
+  .obj .hd .nm { font-weight:650; }
+  .obj .ex { color:var(--ink2); font-size:12px; }
+  .part { display:flex; gap:4px; align-items:center; font-size:12.5px; padding:0 0 0 14px; cursor:pointer; border-radius:4px; }
+  .part.hot { background:#e6effb; }
+  .mat { margin-left:auto; display:inline-flex; align-items:center; white-space:nowrap; font-size:12px; }
+  .conf { color:var(--ink2); font-size:11.5px; font-variant-numeric:tabular-nums; min-width:30px; text-align:right; }
+  .rv { color:#1d8a3a; font-size:12px; width:12px; text-align:center; }
+  .warnline { color:#a15c00; font-size:12px; }
+</style></head><body>
+
+<div id="gridview">
+  <header>
+    <h1>GraspClutter6D &middot; fixed part + material annotations</h1>
+    <select id="fset" title="scene set"></select>
+    <input id="q" type="search" placeholder="scene(s), object or GC6D name…" size="26" title="one scene, object or GC6D name, or paste a list of scene numbers">
+    <select id="frev"><option value="">all scenes</option><option value="reviewed">reviewed</option><option value="unreviewed">unreviewed</option></select>
+    <select id="fmat"><option value="">any material</option></select>
+    <select id="sort"><option value="id">sort: scene id</option><option value="obj">sort: most objects</option><option value="part">sort: most parts</option></select>
+    <span class="grow"></span><span id="count" class="meta"></span>
+  </header>
+  <main>
+    <div id="summary"></div>
+    <div class="grid" id="grid"></div>
+  </main>
+</div>
+
+<div id="sceneview">
+  <header>
+    <button id="back" title="Back to all scenes (Esc)">&#9638; All scenes</button>
+    <button id="prev" title="Previous scene (&larr;)">&larr;</button>
+    <b id="sid" style="font-size:15px;font-variant-numeric:tabular-nums"></b>
+    <button id="next" title="Next scene (&rarr;)">&rarr;</button>
+    <span id="pos" class="meta"></span>
+    <span class="seg" id="modes"></span>
+    <label><input id="outl" type="checkbox" checked> outlines</label>
+    <select id="labels" title="Labels (L)"><option value="objects">labels: objects</option><option value="parts">labels: parts</option><option value="off">labels: off</option></select>
+    <label>opacity <input id="alpha" type="range" min="0" max="100" value="60" style="width:90px;vertical-align:middle"></label>
+    <button id="fit" title="Fit to window (F)">Fit</button>
+  </header>
+  <div class="body">
+    <div id="stage"><canvas id="view"></canvas><div id="loading"></div>
+      <div id="help"><kbd>&larr;</kbd><kbd>&rarr;</kbd> scene &nbsp; <kbd>1</kbd>–<kbd>5</kbd> colour &nbsp; <kbd>O</kbd> outlines &nbsp; <kbd>L</kbd> labels &nbsp; wheel zoom, drag pan, <kbd>F</kbd> fit &nbsp; click selects an object</div>
+    </div>
+    <aside id="side"></aside>
+  </div>
+</div>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;"}[c]));
+const MODES = [["material", "Material"], ["parts", "Parts"], ["objects", "Objects"], ["objmat", "Object material"], ["none", "Image"]];
+const MODE_HELP = {material: "each part filled with its material", parts: "one colour per part", objects: "one colour per object",
+                   objmat: "each object filled with its object-level material", none: "image only"};
+let IDX = null, MAT = {}, SETS = {}, LIST = [], S = null, loadToken = 0;
+const pref = JSON.parse(localStorage.getItem("gc6dviewer") || "{}");
+const st = {set: "set" in pref ? pref.set : null, mode: pref.mode || "material", alpha: "alpha" in pref ? pref.alpha : 60, outl: "outl" in pref ? pref.outl : true, labels: pref.labels || "objects"};
+const savePref = () => localStorage.setItem("gc6dviewer", JSON.stringify(st));
+
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function hsl(h, s, l) {  // -> [r, g, b]
+  s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [f(0), f(8), f(4)].map(v => Math.round(v * 255));
+}
+const distinct = i => hsl((i * 137.508) % 360, [72, 58, 85][i % 3], [52, 44, 60][(i >> 1) % 3]);
+const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+const matCss = m => MAT[m] ? css(MAT[m]) : "#999";
+const chip = c => `<span class="chip" style="background:${c}"></span>`;
+const pct = v => v == null ? "" : v + "%";
+
+/* ---------------- grid page ---------------- */
+async function init() {
+  IDX = await (await fetch("data/index.json", {cache: "no-cache"})).json();
+  for (const m of IDX.materials) MAT[m.name] = hexRgb(m.color);
+  const t = IDX.totals, used = IDX.materials.filter(m => m.n);
+  const tot = used.reduce((a, m) => a + m.n, 0);
+  $("summary").innerHTML = `<span><b>${t.scenes}</b> scenes &middot; <b>${t.objects}</b> objects &middot; <b>${t.parts}</b> parts
+      &middot; <b>${t.reviewed_scenes}</b> scenes reviewed &middot; ${t.reviewed_ann}/${t.ann} annotations marked reviewed</span>
+    <div id="matlegend">${used.map(m => `<span>${chip(m.color)}${esc(m.name)} <span class="meta">${(100 * m.n / tot).toFixed(1)}%</span></span>`).join("")}</div>
+    <span class="meta">(share of part regions)</span>`;
+  $("fmat").innerHTML += used.map(m => `<option value="${esc(m.name)}">${esc(m.name)}</option>`).join("");
+  const sets = IDX.sets || [];
+  SETS = Object.fromEntries(sets.map(x => [x.name, new Set(x.ids)]));
+  $("fset").innerHTML = `<option value="">all scenes (${IDX.scenes.length})</option>`
+    + sets.map(x => `<option value="${esc(x.name)}">${esc(x.name)} (${x.ids.length})</option>`).join("");
+  $("fset").style.display = sets.length ? "" : "none";
+  // first visit: start on the first named set; afterwards remember the choice
+  $("fset").value = st.set == null ? (sets.length ? sets[0].name : "") : (SETS[st.set] ? st.set : "");
+  $("fset").addEventListener("input", () => { st.set = $("fset").value; savePref(); });
+  for (const id of ["fset", "q", "frev", "fmat", "sort"]) $(id).addEventListener("input", renderGrid);
+  buildSceneControls();
+  window.addEventListener("hashchange", route);
+  renderGrid();
+  route();
+}
+
+function filtered() {
+  const q = $("q").value.trim().toLowerCase(), rv = $("frev").value, fm = $("fmat").value, set = SETS[$("fset").value];
+  const nums = q.match(/\d{3,6}/g), many = nums && nums.length > 1 ? new Set(nums.map(n => n.padStart(6, "0"))) : null;
+  const hit = s => many ? many.has(s.id.split("_")[0])
+      : !q || s.id.includes(q) || s.names.some(n => n.toLowerCase().includes(q)) || s.exact.some(n => n.toLowerCase().includes(q));
+  let L = IDX.scenes.filter(s => (!set || set.has(s.id)) && (!rv || s.review === rv) && (!fm || s.mats[fm]) && hit(s));
+  const k = $("sort").value;
+  if (k === "obj") L = [...L].sort((a, b) => b.n_obj - a.n_obj || a.id.localeCompare(b.id));
+  if (k === "part") L = [...L].sort((a, b) => b.n_part - a.n_part || a.id.localeCompare(b.id));
+  return L;
+}
+
+function matBar(mats) {
+  const tot = Object.values(mats).reduce((a, b) => a + b, 0) || 1;
+  return `<div class="bar">${Object.entries(mats).sort((a, b) => b[1] - a[1])
+    .map(([m, n]) => `<span title="${esc(m)}: ${n}" style="width:${100 * n / tot}%;background:${matCss(m)}"></span>`).join("")}</div>`;
+}
+
+function renderGrid() {
+  LIST = filtered();
+  const sum = k => LIST.reduce((a, s) => a + s[k], 0);
+  $("count").textContent = `${LIST.length} / ${IDX.scenes.length} scenes · ${sum("n_obj")} objects · ${sum("n_part")} parts`;
+  $("grid").innerHTML = LIST.length ? LIST.map(s => `<a class="card" href="#/s/${s.id}">
+      <img loading="lazy" src="thumb/${s.id}.jpg" alt="${s.id}">
+      <div class="cap"><div class="row"><span class="id">${s.id}</span>${badge(s.review)}</div>
+        <div class="row meta"><span>${s.n_obj} objects &middot; ${s.n_part} parts</span><span>${s.n_rev}/${s.n_ann} rev.</span></div>
+        <div class="names" title="${esc(s.names.join(", "))}">${esc(s.names.join(", "))}</div>${matBar(s.mats)}</div></a>`).join("")
+    : `<div class="empty">No scene matches these filters.</div>`;
+}
+const badge = r => r ? `<span class="badge ${r === "reviewed" ? "reviewed" : "unreviewed"}">${esc(r)}</span>` : "";
+
+function route() {
+  const m = location.hash.match(/^#\/s\/([\w-]+)/);
+  if (m) { $("gridview").style.display = "none"; $("sceneview").style.display = "flex"; openScene(m[1]); }
+  else {
+    $("sceneview").style.display = "none"; $("gridview").style.display = ""; $("tip").style.display = "none"; S = null;
+    const last = sessionStorage.getItem("gc6dLast"), el = last && document.querySelector(`a[href="#/s/${last}"]`);
+    if (el) el.scrollIntoView({block: "center"});
+  }
+}
+
+/* ---------------- scene page ---------------- */
+function buildSceneControls() {
+  $("modes").innerHTML = MODES.map(([k, t], i) => `<button data-m="${k}" title="${MODE_HELP[k]} (${i + 1})">${t}</button>`).join("");
+  $("modes").onclick = e => { const m = e.target.dataset.m; if (m) setMode(m); };
+  $("outl").checked = st.outl; $("alpha").value = st.alpha; $("labels").value = st.labels;
+  $("outl").onchange = () => { st.outl = $("outl").checked; savePref(); draw(); $("outl").blur(); };
+  $("alpha").oninput = () => { st.alpha = +$("alpha").value; savePref(); draw(); };
+  $("alpha").onchange = () => $("alpha").blur();
+  $("labels").onchange = () => { st.labels = $("labels").value; savePref(); draw(); $("labels").blur(); };
+  $("fit").onclick = () => { fit(); draw(); };
+  $("back").onclick = () => { location.hash = "#/"; };
+  $("prev").onclick = () => step(-1);
+  $("next").onclick = () => step(1);
+  markModes();
+  const stage = $("stage");
+  let drag = null;
+  stage.addEventListener("wheel", e => {
+    if (!S) return; e.preventDefault();
+    const r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const f = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), v = S.view;
+    const s = Math.min(Math.max(v.s * f, v.fit * 0.5), 24);
+    v.tx = mx - (mx - v.tx) * s / v.s; v.ty = my - (my - v.ty) * s / v.s; v.s = s; draw();
+  }, {passive: false});
+  stage.addEventListener("pointerdown", e => {
+    if (!S || e.button !== 0) return;
+    drag = {x: e.clientX, y: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false};
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener("pointermove", e => {
+    if (!S) return;
+    if (drag) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; stage.classList.add("drag"); $("tip").style.display = "none"; }
+      if (drag.moved) { S.view.tx = drag.tx + dx; S.view.ty = drag.ty + dy; draw(); return; }
+    }
+    hoverAt(e);
+  });
+  stage.addEventListener("pointerup", e => {
+    if (!S || !drag) return;
+    const click = !drag.moved; drag = null; stage.classList.remove("drag");
+    if (click) { const h = pick(e); select(h && h.c ? h.c - 1 : null, true); }
+  });
+  stage.addEventListener("pointerleave", () => { $("tip").style.display = "none"; setHot(null); });
+  stage.addEventListener("dblclick", () => { if (S) { fit(); draw(); } });
+  window.addEventListener("resize", () => { if (S) { fit(); draw(); } });
+  window.addEventListener("keydown", e => {
+    if (!S || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key;
+    if (["INPUT", "SELECT"].includes(e.target.tagName) && k !== "Escape") return;
+    if (k === "ArrowLeft") step(-1);
+    else if (k === "ArrowRight") step(1);
+    else if (k === "Escape") { if (S.sel != null) select(null); else location.hash = "#/"; }
+    else if (k >= "1" && k <= "5") setMode(MODES[+k - 1][0]);
+    else if (k === "o" || k === "O") { $("outl").checked = !$("outl").checked; $("outl").onchange(); }
+    else if (k === "l" || k === "L") { const o = ["objects", "parts", "off"]; $("labels").value = o[(o.indexOf(st.labels) + 1) % 3]; $("labels").onchange(); }
+    else if (k === "f" || k === "F") { fit(); draw(); }
+    else return;
+    e.preventDefault();
+  });
+}
+
+function markModes() { for (const b of $("modes").children) b.classList.toggle("on", b.dataset.m === st.mode); }
+function setMode(m) {
+  st.mode = m; savePref(); markModes();
+  if (S) { const sc = $("side").scrollTop; buildFill(); draw(); renderSide(); $("side").scrollTop = sc; }
+}
+
+function step(d) {
+  const L = LIST.length ? LIST : IDX.scenes, i = L.findIndex(s => s.id === (S && S.id));
+  const j = i < 0 ? 0 : (i + d + L.length) % L.length;
+  location.hash = `#/s/${L[j].id}`;
+}
+
+const loadImg = src => new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => bad(new Error("cannot load " + src)); im.src = src; });
+
+async function openScene(id) {
+  if (S && S.id === id) return;
+  const token = ++loadToken;
+  $("loading").textContent = "loading " + id + " …";
+  $("sid").textContent = id;
+  let data, img, lbl;
+  try {
+    [data, img, lbl] = await Promise.all([fetch(`data/s/${id}.json`).then(r => { if (!r.ok) throw new Error(`no scene ${id}`); return r.json(); }),
+                                          loadImg(`img/${id}.jpg`), loadImg(`lbl/${id}.png`)]);
+  } catch (err) { if (token === loadToken) $("loading").textContent = String(err.message || err); return; }
+  if (token !== loadToken) return;
+  sessionStorage.setItem("gc6dLast", id);
+  const W = data.w, H = data.h, N = W * H, stp = IDX.step;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d", {willReadFrequently: true}); g.drawImage(lbl, 0, 0);
+  const px = g.getImageData(0, 0, W, H).data;
+  const fine = new Uint8Array(N), coarse = new Uint8Array(N);
+  for (let i = 0, j = 0; i < N; i++, j += 4) { fine[i] = Math.round(px[j] / stp); coarse[i] = Math.round(px[j + 1] / stp); }
+  S = {id, data, img, W, H, fine, coarse, sel: null, hot: null, view: {s: 1, tx: 0, ty: 0, fit: 1}};
+  S.fillCv = document.createElement("canvas"); S.fillCv.width = W; S.fillCv.height = H;
+  S.lineCv = document.createElement("canvas"); S.lineCv.width = W; S.lineCv.height = H;
+  S.objCol = data.objects.map((o, i) => distinct(i));
+  S.partCol = data.parts.map((p, i) => distinct(i + 7));
+  buildLines(); buildFill(); renderSide(); fit(); draw();
+  $("loading").textContent = "";
+  const L = LIST.length ? LIST : IDX.scenes, i = L.findIndex(s => s.id === id);
+  $("pos").textContent = i >= 0 ? `${i + 1} / ${L.length}` : "(not in the current filter)";
+  for (const d of [-1, 1]) if (i >= 0) { const n = L[(i + d + L.length) % L.length].id; new Image().src = `img/${n}.jpg`; new Image().src = `lbl/${n}.png`; }
+}
+
+function buildLines() {  // white 2-px object boundaries, dark 1-px part boundaries
+  const {W, H, fine, coarse} = S, im = new ImageData(W, H), d = im.data, E = new Uint8Array(W * H);
+  const edge = (i, j) => {
+    if (coarse[i] !== coarse[j]) { E[i] = 2; E[j] = 2; }
+    else if (coarse[i] && fine[i] !== fine[j] && !E[i]) E[i] = 1;
+  };
+  for (let y = 0; y < H; y++) {
+    const r = y * W;
+    for (let x = 0; x < W; x++) { const i = r + x; if (x + 1 < W) edge(i, i + 1); if (y + 1 < H) edge(i, i + W); }
+  }
+  for (let i = 0, k = 0; i < E.length; i++, k += 4) {
+    if (E[i] === 2) { d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 235; }
+    else if (E[i] === 1) { d[k] = d[k + 1] = d[k + 2] = 15; d[k + 3] = 190; }
+  }
+  S.lineCv.getContext("2d").putImageData(im, 0, 0);
+}
+
+function colours() {  // [fine colours, coarse colours] for the current mode, index 0 = none
+  const {data, objCol, partCol} = S, P = data.parts, O = data.objects, m = st.mode;
+  const objOf = p => p.obj >= 0 ? p.obj : null;
+  let F, C;
+  if (m === "material") { F = P.map(p => MAT[p.mat]); C = O.map(o => MAT[o.mat]); }
+  else if (m === "parts") { F = partCol; C = objCol; }
+  else if (m === "objects") { F = P.map(p => objOf(p) != null ? objCol[p.obj] : [128, 128, 128]); C = objCol; }
+  else if (m === "objmat") { F = P.map(p => objOf(p) != null ? MAT[O[p.obj].mat] : MAT[p.mat]); C = O.map(o => MAT[o.mat]); }
+  else { F = P.map(() => null); C = O.map(() => null); }
+  const fix = c => m === "none" ? null : (c || [150, 150, 150]);
+  return [[null, ...F.map(fix)], [null, ...C.map(fix)]];
+}
+
+function focusSet() {  // which fine / coarse labels stay bright; null = everything
+  const f = S.hot || (S.sel != null ? {o: S.sel} : null);
+  if (!f) return null;
+  const P = S.data.parts, F = new Uint8Array(P.length + 1), C = new Uint8Array(S.data.objects.length + 1);
+  if (f.o != null) { C[f.o + 1] = 1; P.forEach((p, i) => { if (p.obj === f.o) F[i + 1] = 1; }); }
+  if (f.p != null) { F[f.p + 1] = 1; }
+  if (f.m != null) { P.forEach((p, i) => { if (p.mat === f.m) F[i + 1] = 1; }); }
+  return {F, C, partOnly: f.p != null || f.m != null};
+}
+
+function buildFill() {
+  const {W, H, fine, coarse} = S, im = new ImageData(W, H), d = im.data, [FC, CC] = colours(), foc = focusSet();
+  for (let i = 0, k = 0; i < W * H; i++, k += 4) {
+    const f = fine[i], c = coarse[i];
+    if (!f && !c) continue;
+    const col = f ? FC[f] : CC[c];
+    let on = true;
+    if (foc) on = f ? !!foc.F[f] : (!foc.partOnly && !!foc.C[c]);
+    if (col) { d[k] = col[0]; d[k + 1] = col[1]; d[k + 2] = col[2]; d[k + 3] = on ? 255 : 45; }
+    else if (foc && !on) { d[k + 3] = 140; }  // image mode: darken what is not in focus
+  }
+  S.fillCv.getContext("2d").putImageData(im, 0, 0);
+}
+
+function fit() {
+  const r = $("stage").getBoundingClientRect(), v = S.view;
+  v.fit = v.s = Math.min(r.width / S.W, r.height / S.H);
+  v.tx = (r.width - S.W * v.s) / 2; v.ty = (r.height - S.H * v.s) / 2;
+}
+
+let raf = 0;
+function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }
+function paint() {
+  if (!S) return;
+  const cv = $("view"), r = $("stage").getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const cw = Math.round(r.width * dpr), ch = Math.round(r.height * dpr);
+  if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+  const g = cv.getContext("2d"), v = S.view;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#151515"; g.fillRect(0, 0, cw, ch);
+  g.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.tx, dpr * v.ty);
+  g.imageSmoothingEnabled = v.s < 2; g.imageSmoothingQuality = "high";
+  g.drawImage(S.img, 0, 0);
+  g.imageSmoothingEnabled = v.s < 1;
+  if (st.mode !== "none" || S.hot || S.sel != null) { g.globalAlpha = st.mode === "none" ? 1 : st.alpha / 100; g.drawImage(S.fillCv, 0, 0); g.globalAlpha = 1; }
+  if (st.outl) g.drawImage(S.lineCv, 0, 0);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (st.labels !== "off") drawLabels(g);
+}
+
+function drawLabels(g) {
+  const {data, view: v} = S, boxes = [], parts = st.labels === "parts";
+  const items = parts
+    ? data.parts.map((p, i) => ({a: p.anchor, px: p.px, t: (p.whole ? "(whole)" : p.part) + " · " + p.mat, i: i, k: "p"}))
+    : data.objects.map((o, i) => ({a: o.anchor, px: o.px, t: o.name, i: i, k: "o"}));
+  items.sort((a, b) => b.px - a.px);
+  g.font = `${parts ? 600 : 650} ${parts ? 11 : 12.5}px system-ui, sans-serif`; g.textBaseline = "middle";
+  const foc = focusSet();
+  for (const it of items) {
+    if (!it.a || !it.px) continue;
+    const x = v.tx + it.a[0] * v.s, y = v.ty + it.a[1] * v.s, w = g.measureText(it.t).width + 10, h = parts ? 16 : 19;
+    const b = [x - w / 2, y - h / 2, w, h];
+    if (boxes.some(q => b[0] < q[0] + q[2] && q[0] < b[0] + b[2] && b[1] < q[1] + q[3] && q[1] < b[1] + b[3])) continue;
+    boxes.push(b);
+    const dim = foc && !(it.k === "o" ? foc.C[it.i + 1] : foc.F[it.i + 1]);
+    g.globalAlpha = dim ? 0.35 : 1;
+    g.fillStyle = "rgba(0,0,0,.68)"; roundRect(g, ...b, 4); g.fill();
+    g.fillStyle = "#fff"; g.fillText(it.t, b[0] + 5, y + 0.5);
+  }
+  g.globalAlpha = 1;
+}
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+function pick(e) {
+  const r = $("stage").getBoundingClientRect(), v = S.view;
+  const x = Math.floor((e.clientX - r.left - v.tx) / v.s), y = Math.floor((e.clientY - r.top - v.ty) / v.s);
+  if (x < 0 || y < 0 || x >= S.W || y >= S.H) return null;
+  const i = y * S.W + x;
+  return {f: S.fine[i], c: S.coarse[i], x, y};
+}
+
+function hoverAt(e) {
+  const h = pick(e), tip = $("tip");
+  if (!h || (!h.f && !h.c)) { tip.style.display = "none"; listHot(null, null); return; }
+  const O = S.data.objects, P = S.data.parts, p = h.f ? P[h.f - 1] : null;
+  const oi = p ? p.obj : h.c - 1, o = oi >= 0 ? O[oi] : null;
+  let t = "";
+  if (o) t += `<b>${esc(o.name)}</b>${o.exact ? ` <span class="t">· ${esc(o.exact)}</span>` : ""}${o.gc6d != null ? ` <span class="t">· GC6D obj ${o.gc6d}</span>` : ""}<br>`;
+  if (p && !p.whole) t += `part <b>${esc(p.part)}</b>: ${chip(matCss(p.mat))}${esc(p.mat)} <span class="t">${pct(p.conf)}</span>${p.rev ? " ✓" : ""}<br>`;
+  else if (!p && h.c) t += `<span class="t">no part annotation at this pixel</span><br>`;
+  if (o) t += `object material: ${chip(matCss(o.mat))}${esc(o.mat)} <span class="t">${pct(o.conf)}</span>${o.rev ? " ✓ reviewed" : ""}<br>`;
+  if (o && o.pipe && o.pipe !== o.name) t += `<span class="t">pipeline class: ${esc(o.pipe)}</span><br>`;
+  t += `<span class="t">${p ? esc(p.uid) : ""}${o ? (p ? " · " : "") + esc(o.uid) : ""} · x ${h.x}, y ${h.y}</span>`;
+  tip.innerHTML = t; tip.style.display = "block";
+  const tx = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 6), ty = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 6);
+  tip.style.left = tx + "px"; tip.style.top = ty + "px";
+  listHot(oi >= 0 ? oi : null, h.f ? h.f - 1 : null);
+}
+
+function listHot(oi, pi) {  // highlight the hovered object / part in the side list (no canvas change)
+  for (const el of document.querySelectorAll("#side .hot")) el.classList.remove("hot");
+  if (oi != null) { const el = document.querySelector(`#side .obj[data-o="${oi}"]`); if (el) el.classList.add("hot"); }
+  if (pi != null) { const el = document.querySelector(`#side .part[data-p="${pi}"]`); if (el) el.classList.add("hot"); }
+}
+
+function setHot(h) {  // focus from the side panel / legend: dims everything else on the canvas
+  const key = JSON.stringify(h), old = JSON.stringify(S && S.hot);
+  if (!S || key === old) return;
+  S.hot = h; buildFill(); draw();
+}
+
+function select(oi, scroll) {
+  if (!S) return;
+  S.sel = oi; S.hot = null; buildFill(); draw();
+  for (const el of document.querySelectorAll("#side .obj")) el.classList.toggle("sel", +el.dataset.o === oi);
+  if (oi != null && scroll) { const el = document.querySelector(`#side .obj[data-o="${oi}"]`); if (el) el.scrollIntoView({block: "nearest", behavior: "smooth"}); }
+}
+
+function zoomTo(box) {
+  if (!box) return;
+  const r = $("stage").getBoundingClientRect(), v = S.view, [x0, y0, x1, y1] = box, pad = 0.35;
+  const w = (x1 - x0) * (1 + 2 * pad), h = (y1 - y0) * (1 + 2 * pad);
+  v.s = Math.min(Math.max(Math.min(r.width / w, r.height / h), v.fit), 12);
+  v.tx = r.width / 2 - (x0 + x1) / 2 * v.s; v.ty = r.height / 2 - (y0 + y1) / 2 * v.s; draw();
+}
+
+function renderSide() {
+  const d = S.data, O = d.objects, P = d.parts, entry = IDX.scenes.find(s => s.id === d.id) || {};
+  const area = {};
+  let tot = 0;
+  for (const p of P) { area[p.mat] = (area[p.mat] || 0) + p.px; tot += p.px; }
+  const counts = {};
+  for (const p of P) counts[p.mat] = (counts[p.mat] || 0) + 1;
+  const mats = Object.keys(area).sort((a, b) => area[b] - area[a]);
+  let h = `<h2>${esc(d.id)}</h2><div class="meta">GC6D scene ${esc(d.scene)} &middot; frame ${esc(d.frame)} &middot; ${d.w}&times;${d.h} ${badge(d.review)}</div>
+    <div class="meta">${O.length} objects &middot; ${entry.n_part != null ? entry.n_part : P.length} parts &middot; ${entry.n_rev || 0}/${entry.n_ann || 0} annotations marked reviewed</div>
+    <div class="meta"><a href="src/${d.id}/images/${d.id}.png" target="_blank">original PNG</a> &middot;
+      <a href="src/${d.id}/annotations/instances_default.json" target="_blank">COCO JSON</a></div>`;
+  if (d.uncovered_px > 50) h += `<div class="warnline">${d.uncovered_px} object pixels have no part annotation</div>`;
+  h += `<h3>Materials (part regions)</h3><div class="legend">` + mats.map(m => `<div class="it" data-m="${esc(m)}">${chip(matCss(m))}${esc(m)}
+      <span class="n">${counts[m]} &middot; ${(100 * area[m] / (tot || 1)).toFixed(1)}% px</span></div>`).join("") + `</div>`;
+  h += `<h3>Objects <span style="text-transform:none;letter-spacing:0;font-weight:400">— hover to highlight, click to zoom</span></h3>`;
+  h += O.map((o, i) => {
+    const ps = P.map((p, j) => [p, j]).filter(([p]) => p.obj === i);
+    const oc = st.mode === "parts" || st.mode === "objects" ? css(S.objCol[i]) : matCss(o.mat);
+    return `<div class="obj${S.sel === i ? " sel" : ""}" data-o="${i}"><div class="hd">${chip(oc)}<span class="nm">${esc(o.name)}</span>
+        <span class="ex">${esc(o.exact)}${o.gc6d != null ? " #" + o.gc6d : ""}</span>
+        <span class="mat">${chip(matCss(o.mat))}${esc(o.mat)}</span><span class="conf">${pct(o.conf)}</span><span class="rv" title="${o.rev ? "reviewed" : "not reviewed"}">${o.rev ? "✓" : ""}</span></div>`
+      + ps.filter(([p]) => !p.whole).map(([p, j]) => `<div class="part" data-p="${j}"><span>${esc(p.part)}</span>
+        <span class="mat">${chip(matCss(p.mat))}${esc(p.mat)}</span><span class="conf">${pct(p.conf)}</span><span class="rv">${p.rev ? "✓" : ""}</span></div>`).join("")
+      + (ps.every(([p]) => p.whole) ? `<div class="part meta" style="cursor:default">no part annotations</div>` : "") + `</div>`;
+  }).join("");
+  const orphans = P.map((p, j) => [p, j]).filter(([p]) => p.obj < 0);
+  if (orphans.length) h += `<h3>Parts without an object</h3>` + orphans.map(([p, j]) => `<div class="part" data-p="${j}">${esc(p.part)} <span class="mat">${chip(matCss(p.mat))}${esc(p.mat)}</span></div>`).join("");
+  const side = $("side"); side.innerHTML = h; side.scrollTop = 0;
+  for (const el of side.querySelectorAll(".obj")) {
+    const oi = +el.dataset.o, hd = el.querySelector(".hd");
+    hd.onmouseenter = () => setHot({o: oi}); hd.onmouseleave = () => setHot(null);
+    hd.onclick = () => { select(S.sel === oi ? null : oi); if (S.sel === oi) zoomTo(O[oi].box); };
+  }
+  for (const el of side.querySelectorAll(".part[data-p]")) {
+    const pi = +el.dataset.p;
+    el.onmouseenter = () => setHot({p: pi}); el.onmouseleave = () => setHot(null);
+    el.onclick = () => zoomTo(P[pi].box);
+  }
+  for (const el of side.querySelectorAll(".legend .it")) {
+    el.onmouseenter = () => setHot({m: el.dataset.m}); el.onmouseleave = () => setHot(null);
+  }
+}
+
+init().catch(err => { document.body.innerHTML = `<p style="padding:20px">Could not load data/index.json: ${esc(err.message)}.
+  Open this page through the server (run_gc6d_annotation_viewer.sh), not as a file.</p>`; });
+</script>
+</body></html>
