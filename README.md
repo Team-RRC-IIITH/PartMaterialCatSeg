@@ -17,8 +17,10 @@
 <div align="center">
     <img src="assets/partmaterialcatseg_architecture.png" alt="PartMaterialCATSeg architecture" width="100%"/>
     <br/>
-    <sub>PartMaterialCATSeg with C-RADIOv4 guidance (our best model; DINOv2 ViT-S/14 in the original): PartCATSeg's
+    <sub>PartMaterialCATSeg with C-RADIOv4 guidance (DINOv2 ViT-S/14 in the original): PartCATSeg's
     part + object (①) and object-specific part (②) pathways, plus the added material pathway (③).
+    Our best model also adds a second cost volume to ② (dual cost volume): RADIO tokens through RADIO's SigLIP2-g
+    summary adaptor, compared with SigLIP2 text (opt-in: <code>MODEL.RADIO.TEXT_COST</code>).
     Aggregation and upsampling layers in detail:
     <a href="assets/partmaterialcatseg_architecture_detailed.png">full figure</a>.
     Upstream PartCATSeg diagram: <a href="assets/part_catseg_overall_architecture.png">here</a>.</sub>
