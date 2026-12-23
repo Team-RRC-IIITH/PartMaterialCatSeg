@@ -113,6 +113,6 @@ class PartMaterialCATSegPredictor(PartCATSegPredictor):
         self.text_material_features = features[:len(self.material_classes)]
 
     def forward_material(self, x, vis_guidance):
-        vis = [vis_guidance[k] for k in vis_guidance.keys()][::-1]
+        vis = [vis_guidance[k] for k in vis_guidance.keys() if k != "radio_text"][::-1]
         text = self.text_material_features.to(x.device).repeat(x.shape[0], 1, 1, 1)
         return self.transformer.forward_material(x, text, vis)

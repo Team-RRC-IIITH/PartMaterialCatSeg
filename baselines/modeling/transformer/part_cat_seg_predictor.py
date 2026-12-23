@@ -45,6 +45,8 @@ class PartCATSegPredictor(nn.Module):
         test_dataset: str,
         bg_on: bool,
         prompt_learner: None,
+        radio_text_cost: bool = False,
+        radio_text_cache: str = "",
     ):
         """
         Args:
@@ -139,6 +141,38 @@ class PartCATSegPredictor(nn.Module):
         )
         self.transformer = transformer
 
+        # Optional second object-specific-part cost volume from RADIO's text-aligned patch features
+        # (MODEL.RADIO.TEXT_COST; RADIOBackbone supplies them as guidance key "radio_text"). It is added to
+        # the embedded CLIP cost through a per-channel gain that starts at zero, so a model built with it
+        # behaves exactly like one without until the gain is trained. Off by default: nothing is created.
+        self.radio_text_cost = radio_text_cost
+        if radio_text_cost:
+            cache = torch.load(radio_text_cache, map_location="cpu")
+            if cache["templates"] != prompt_ensemble_type:
+                raise ValueError(f"{radio_text_cache} embeds names with {cache['templates']!r} templates, "
+                                 f"MODEL.PROMPT_ENSEMBLE_TYPE is {prompt_ensemble_type!r}")
+            for prefix in ("train", "test"):
+                names = getattr(self, f"{prefix}_ori_text_classes")
+                missing = [n for n in names if n not in cache["text"]]
+                if missing:
+                    raise KeyError(f"{len(missing)} {prefix} class names not in {radio_text_cache} (e.g. "
+                                   f"{missing[:3]}): run export_radio_text_cache.py with this vocabulary")
+                self.register_buffer(f"radio_text_{prefix}",
+                                     torch.stack([cache["text"][n] for n in names]).float(), persistent=False)
+            self.transformer.radio_gain = nn.Parameter(torch.zeros(1, self.transformer.hidden_dim, 1, 1, 1))
+
+    def radio_text_cost_volume(self, feats, text, size, num_text):
+        """feats [B, D, h, w] unit RADIO text-aligned patch features, text [T, D] -> [B, 1, num_text, H, W]:
+        template-averaged cosine, resized to the CLIP grid, z-scored per pixel over the T classes, plus a
+        zero plane for the background class when num_text > T."""
+        s = torch.einsum("bdhw,td->bthw", feats, text.to(feats.dtype))
+        if tuple(s.shape[-2:]) != tuple(size):
+            s = F.interpolate(s, size=tuple(size), mode="bilinear", align_corners=False)
+        s = (s - s.mean(1, keepdim=True)) / (s.std(1, keepdim=True, unbiased=False) + 1e-6)
+        if num_text > s.shape[1]:
+            s = torch.cat([s, s.new_zeros(s.shape[0], num_text - s.shape[1], *s.shape[2:])], dim=1)
+        return s.unsqueeze(1)
+
     @classmethod
     def from_config(cls, cfg):  # , in_channels, mask_classification):
         ret = {}
@@ -170,6 +204,12 @@ class PartCATSegPredictor(nn.Module):
         ret["test_dataset"] = cfg.DATASETS.TEST[0]
         ret["bg_on"] = cfg.MODEL.SEM_SEG_HEAD.BG_ON
         ret["prompt_learner"] = None
+        rcfg = cfg.MODEL.get("RADIO", None)
+        if rcfg is not None and rcfg.get("TEXT_COST", False):
+            if cfg.MODEL.BACKBONE.NAME != "RADIOBackbone":
+                raise ValueError("MODEL.RADIO.TEXT_COST needs MODEL.BACKBONE.NAME RADIOBackbone")
+            ret["radio_text_cost"] = True
+            ret["radio_text_cache"] = rcfg.get("TEXT_CACHE", "")
         return ret
 
     def init_metadata(self, dataset_name, prefix):
@@ -243,7 +283,8 @@ class PartCATSegPredictor(nn.Module):
 
         # TODO: 2024.11.04
         # vis_guidance
-        vis = [vis_guidance[k] for k in vis_guidance.keys()][::-1]
+        radio_text = vis_guidance.get("radio_text") if self.radio_text_cost else None
+        vis = [vis_guidance[k] for k in vis_guidance.keys() if k != "radio_text"][::-1]
         # vis[0].shape: torch.Size([4, 1024, 24, 24])
         # vis[1].shape: torch.Size([4, 512, 48, 48])
         # vis[2].shape: torch.Size([4, 256, 96, 96])
@@ -271,6 +312,15 @@ class PartCATSegPredictor(nn.Module):
 
         part_obj_text = part_obj_text.repeat(x.shape[0], 1, 1, 1)
         specific_part_text = specific_part_text.repeat(x.shape[0], 1, 1, 1)
+        extra_cost = None
+        if radio_text is not None:
+            if self.training:
+                rtext = self.radio_text_train
+            elif test_text is not None:
+                rtext = self.radio_text_test[[self.test_ori_text_classes.index(t) for t in test_text]]
+            else:
+                rtext = self.radio_text_test
+            extra_cost = self.radio_text_cost_volume(radio_text, rtext, x.shape[-2:], specific_part_text.shape[1])
         part_obj_out, specific_part_out, costs = self.transformer(
             x, 
             part_obj_text, 
@@ -278,7 +328,8 @@ class PartCATSegPredictor(nn.Module):
             vis,  # appearance guidance
             part_index_map, 
             obj_index_map,
-            num_part_classes
+            num_part_classes,
+            extra_specific_cost=extra_cost,
         )
         return part_obj_out, specific_part_out, costs
 

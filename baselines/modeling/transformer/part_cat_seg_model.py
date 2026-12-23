@@ -754,6 +754,7 @@ class Aggregator(nn.Module):
                 obj_index_map,
                 num_part_classes,
                 return_cost=True,
+                extra_specific_cost=None,
                 ):
         """
         Arguments:
@@ -841,6 +842,10 @@ class Aggregator(nn.Module):
         # cost_corr = F.softmax(cost_corr, dim=2)
 
         cost_corr_embed = self.cost_corr_embed(cost_corr)
+        if extra_specific_cost is not None:
+            # second cost volume (B 1 T H W), e.g. RADIO's text-aligned features (MODEL.RADIO.TEXT_COST),
+            # through a per-channel gain created at zero by the predictor
+            cost_corr_embed = cost_corr_embed + self.radio_gain * extra_specific_cost
         
         if self.text_guidance_projection is not None:
             text_specific_part_feats = text_specific_part_feats.mean(dim=-2)
