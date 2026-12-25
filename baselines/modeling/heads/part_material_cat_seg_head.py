@@ -1,3 +1,9 @@
+"""Detectron2 head for PartMaterialCATSeg (parts + materials).
+
+Same wrapper as ``PartCATSegHead`` (reshape CLIP tokens, call the predictor), but it builds a
+``PartMaterialCATSegPredictor`` and adds ``forward_material`` for pathway ③ (materials).
+Calling the head itself (``head(features, guidance)``) still runs only the part pathways ① and ②.
+"""
 from typing import Dict
 
 from einops import rearrange
@@ -27,6 +33,16 @@ class PartMaterialCATSegHead(PartCATSegHead):
         }
 
     def forward_material(self, features, guidance_features):
+        """Material logits for a batch (pathway ③).
+
+        Args:
+            features: CLIP dense tokens, (B, 1 + H*W, C); token 0 (CLS) is dropped.
+            guidance_features: backbone dict, as in ``PartCATSegHead.forward``.
+
+        Returns:
+            Material logits (B, M, 4H, 4W), M = size of the current material vocabulary.
+        """
+        # same token -> map fold as PartCATSegHead.forward: drop CLS, (B, H*W, C) -> (B, C, H, W)
         img_feat = rearrange(features[:, 1:, :], "b (h w) c->b c h w",
                              h=self.feature_resolution[0], w=self.feature_resolution[1])
         return self.predictor.forward_material(img_feat, guidance_features)
